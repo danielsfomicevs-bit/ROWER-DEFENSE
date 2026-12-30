@@ -1,6 +1,6 @@
 extends Node
 ## Flow: warning -> home -> vessel -> descent (battle, reward, relic, comedown) -> results. Also altar, grimoire, mirror, omens, settings.
-var board: Board; var battle: Battle; var ui: CanvasLayer; var post: ColorRect; var scr: Control; var scr_name := ""; var back: Callable; var run: Run; var demo: Run; var demo_t := 0.0; var trip := 0.2; var fps_t := 0.0; var fps_low := 0; var burning := ""
+var board: Board; var battle: Battle; var ui: CanvasLayer; var post: ColorRect; var scr: Control; var scr_name := ""; var back: Callable; var run: Run; var demo: Run; var demo_t := 0.0; var trip := 0.2; var fps_t := 0.0; var fps_low := 0; var mode := "descent"; var chain: Array = []
 
 func _ready() -> void:
 	randomize(); board = Board.new(); add_child(board)
@@ -36,7 +36,7 @@ func _back() -> void:
 
 # ---------- living menu backdrop ----------
 func _demo_start() -> void:
-	demo = Run.new(); demo.sd = 4; demo.act = 2; demo.begin_act(); var s := demo.sim; s.mods = {}; s.sanity = 9999; s.max_sanity = 9999; var ids := ["gazer", "gnasher", "thorn", "bell", "hollow"]; var l := []
+	demo = Run.new(); demo.sd = 4; demo.act = 2; demo.area = "badtrip"; demo.begin_act(); var s := demo.sim; s.mods = {}; s.sanity = 9999; s.max_sanity = 9999; var ids := ["gazer", "gnasher", "thorn", "bell", "hollow"]; var l := []
 	for i in 5: var q := s.snap(s.core + Vector2.from_angle(-PI / 2 + i * TAU / 5) * Vector2(2.6, 3.3)); if q != Vector2.INF: l.append(s.place(ids[i], q))
 	for i in l.size(): var a = l[i]; var b = l[(i + 2) % l.size()]; s.mods["blen"] = 2.0; s.bond(a, b)
 	s.wave_on = true; s.hpm = 1.6; board.bind(demo); board.idle = true; board.insets = Vector2(0.0, 0.10); board.zoom = 1.0
@@ -80,26 +80,34 @@ func warn() -> void:
 func home() -> void:
 	run = null; battle.visible = false; battle.run = null; get_tree().paused = false; Snd.mood(0); _demo_start(); var v := _open("home", 0.0); var h := _row(v); _teeth(h); _gap(h); (h.get_child(1) as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL; _btn(h, "", UI.DIM, Vector2(124, 124), settings.bind(home), "gear")
 	var lg := TextureRect.new(); lg.texture = load("res://assets/icons/logo.png"); lg.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL; lg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED; lg.custom_minimum_size.y = _w() * 0.62; lg.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(lg); _gap(v)
+	Snd.area(""); var veteran: bool = Save.d.tut > 0 or Save.d.runs > 0
 	if Save.d.run != null:
-		var r: Dictionary = Save.d.run; _btn(v, "CONTINUE", UI.LIME, Vector2(0, 180), _resume, "eye", "%s, wave %d" % [Data.ACTS[int(r.act)].n, int(r.wave) + 1], true).pulse = true; _btn(v, "NEW DESCENT", UI.PINK, Vector2(0, 130), vessels, "", "")
-	else: var b := _btn(v, "DESCEND", UI.LIME, Vector2(0, 200), vessels if Save.d.tut > 0 or Save.d.runs > 0 else _start.bind("dropout", 0), "eye", "", true); b.pulse = true; b.sz = 84
+		var r: Dictionary = Save.d.run; var nt := int(r.get("night", -1)); _btn(v, "CONTINUE", UI.LIME, Vector2(0, 180), _resume, "eye", "INSOMNIA, night %d" % (nt + 1) if nt >= 0 else "%s, wave %d" % [Data.AREAS[r.get("area", ["comeup", "peak", "badtrip"][int(r.act)])].n, int(r.wave) + 1], true).pulse = true
+		var h2 := _row(v, 10); _btn(h2, "NEW DESCENT", UI.PINK, Vector2(_w() / 2 - 5, 140), vessels.bind("descent")).sz = 40; _btn(h2, "INSOMNIA", UI.CYAN, Vector2(_w() / 2 - 5, 140), vessels.bind("night"), "", "endless. best: night %d" % Save.d.stats.best_night).sz = 40
+	else:
+		var b := _btn(v, "DESCEND", UI.LIME, Vector2(0, 200), vessels.bind("descent") if veteran else _start.bind("dropout", 0), "eye", "", true); b.pulse = true; b.sz = 84
+		if veteran: _btn(v, "INSOMNIA", UI.CYAN, Vector2(0, 150), vessels.bind("night"), "lidless", "the horde never ends. leave with the pot, or lose half").sz = 54
 	var g := _row(v, 10); var bw := (_w() - 30) / 4
 	_btn(g, "ALTAR", UI.RED, Vector2(bw, 200), altar, "altar").badge = Data.ALTAR.keys().filter(func(k): return Save.altar(k) < Data.ALTAR[k].max and Save.d.teeth >= Save.altar_cost(k)).size()
 	_btn(g, "GRIMOIRE", UI.CYAN, Vector2(bw, 200), grimoire, "book"); _btn(g, "MIRROR", UI.PINK, Vector2(bw, 200), mirror, "mirror"); _btn(g, "OMENS", UI.YEL, Vector2(bw, 200), omens, "omen").badge = Save.omens_ready().size()
 	for c in g.get_children(): c.sz = 36
-func vessels() -> void:
-	var v := _open("vessels", 0.80); _head(v, "WHO GOES UNDER", home); var l := _scroll(v)
+func vessels(md := "") -> void:
+	if md != "": mode = md
+	var v := _open("vessels", 0.80); _head(v, "WHO GOES UNDER" if mode == "descent" else "WHO CAN'T SLEEP", home); var l := _scroll(v)
 	for id in Data.VESSELS:
-		var d: Dictionary = Data.VESSELS[id]; var own: bool = id in Save.d.vessels; var b := _btn(l, "", UI.LIME if Save.d.vessel == id else UI.DIM, Vector2(0, 262), _pick_vessel.bind(id)); b.draw_x = _draw_vessel.bind(d, own, Save.d.vessel == id)
+		var d: Dictionary = Data.VESSELS[id]; var own: bool = id in Save.d.vessels; var b := _btn(l, "", UI.LIME if Save.d.vessel == id else UI.DIM, Vector2(0, 312), _pick_vessel.bind(id)); b.draw_x = _draw_vessel.bind(d, own, Save.d.vessel == id)
+	if mode == "night":
+		v.add_child(UI.label("One board. No end. Every third night you take on a delusion that makes it worse and the pot bigger. Wake up between waves and keep it all. Die and lose half.", 32, UI.PALE)); v.add_child(UI.label("BEST: NIGHT %d" % Save.d.stats.best_night, 44, UI.YEL, "h")); var gn := _btn(v, "STAY AWAKE", UI.CYAN, Vector2(0, 180), func(): _start(Save.d.vessel, 0), "lidless", "", true); gn.pulse = true; gn.sz = 76; return
 	var h := _row(v, 20); var dn := _btn(h, "-", UI.DIM, Vector2(130, 124), _depth.bind(-1)); dn.on = Save.d.depth > 0; var lb := UI.label("DEPTH %d\n%s" % [Save.d.depth, "the shallow end" if Save.d.depth == 0 else "horrors +%d%%, teeth +%d%%" % [22 * Save.d.depth, 25 * Save.d.depth]], 38, UI.PINK, "B"); lb.custom_minimum_size.x = 520; h.add_child(lb); var up := _btn(h, "+", UI.DIM, Vector2(130, 124), _depth.bind(1)); up.on = Save.d.depth < Save.d.depth_max
 	if Save.d.depth >= Save.d.depth_max: v.add_child(UI.label("Survive this depth to unlock the next", 28, UI.DIM))
 	var g := _btn(v, "GO UNDER", UI.LIME, Vector2(0, 180), func(): _start(Save.d.vessel, int(Save.d.depth)), "eye", "", true); g.pulse = true; g.sz = 76
 func _draw_vessel(c: Control, r: Rect2, d: Dictionary, own: bool, sel: bool) -> void:
-	c.draw_texture_rect(UI.tex(d.model), Rect2(r.position + Vector2(12, 24), Vector2(190, 190)), false, Color.WHITE if own else Color(0.25, 0.2, 0.35)); UI.text(c, d.n, r.position + Vector2(220, 42), 48, UI.LIME if sel else UI.PALE, "h", HORIZONTAL_ALIGNMENT_LEFT, 800, 8); UI.para(c, d.d, Rect2(r.position + Vector2(220, 72), Vector2(r.size.x - 250, 80)), 32, UI.DIM.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT)
-	if not own: Glyph.put(c, "tooth", r.position + Vector2(246, 196), 28, UI.YEL, 5); UI.text(c, "%d to unlock" % d.cost, r.position + Vector2(284, 196), 38, UI.YEL if Save.d.teeth >= d.cost else UI.RED, "B", HORIZONTAL_ALIGNMENT_LEFT, 500); return
+	c.draw_texture_rect(UI.tex(d.model), Rect2(r.position + Vector2(8, 40), Vector2(208, 208)), false, Color.WHITE if own else Color(0.25, 0.2, 0.35)); UI.text(c, d.n, r.position + Vector2(220, 42), 48, UI.LIME if sel else UI.PALE, "h", HORIZONTAL_ALIGNMENT_LEFT, 800, 8); UI.para(c, d.d, Rect2(r.position + Vector2(220, 72), Vector2(r.size.x - 240, 74)), 31, UI.DIM.lightened(0.35), HORIZONTAL_ALIGNMENT_LEFT)
+	var pc: Color = Data.EL_COL[d.el]; UI.text(c, d.pw, r.position + Vector2(220, 170), 34, pc if own else pc.darkened(0.3), "h", HORIZONTAL_ALIGNMENT_LEFT, 300, 6); UI.para(c, d.pd, Rect2(r.position + Vector2(220 + UI.font("h").get_string_size(d.pw, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 16, 154), Vector2(r.size.x - 256 - UI.font("h").get_string_size(d.pw, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x, 60)), 28, UI.PALE, HORIZONTAL_ALIGNMENT_LEFT)
+	if not own: Glyph.put(c, "tooth", r.position + Vector2(246, 248), 28, UI.YEL, 5); UI.text(c, "%d to unlock" % d.cost, r.position + Vector2(284, 248), 38, UI.YEL if Save.d.teeth >= d.cost else UI.RED, "B", HORIZONTAL_ALIGNMENT_LEFT, 500); return
 	var x := 246.0; var cnt := {}; for i in d.deck: cnt[i] = cnt.get(i, 0) + 1
 	for i in cnt:
-		var p := r.position + Vector2(x, 196); if Data.CARDS[i].kind == "idol": c.draw_texture_rect(UI.tex(i), Rect2(p - Vector2(36, 38), Vector2(72, 72)), false)
+		var p := r.position + Vector2(x, 248); if Data.CARDS[i].kind == "idol": c.draw_texture_rect(UI.tex(i), Rect2(p - Vector2(36, 38), Vector2(72, 72)), false)
 		else: Glyph.put(c, i, p, 26, Data.EL_COL[Data.CARDS[i].el], 5)
 		UI.text(c, str(cnt[i]), p + Vector2(32, 22), 26, Color.WHITE, "B", HORIZONTAL_ALIGNMENT_CENTER, 60, 8); x += 92
 func _pick_vessel(id: String) -> void:
@@ -108,33 +116,85 @@ func _pick_vessel(id: String) -> void:
 		Save.d.vessels.append(id); Snd.play("reward")
 	Save.d.vessel = id; Save.write(); vessels()
 func _depth(k: int) -> void: Save.d.depth = clampi(int(Save.d.depth) + k, 0, int(Save.d.depth_max)); Save.write(); vessels()
-func _start(v: String, dp: int) -> void: Save.d.runs += 1; run = Run.fresh(v, dp, Save.d.altar); Save.stat_max("best_act", 1); _enter()
+func _start(v: String, dp: int) -> void:
+	if mode == "night": _begin(v, 0, Data.AREAS.keys().pick_random()); return
+	if Save.d.tut == 0 and Save.d.runs == 0: _begin(v, dp, "comeup"); return
+	_fork(0, "WHERE DOES IT START?", func(k: String): _begin(v, dp, k), vessels)
+func _begin(v: String, dp: int, k: String) -> void: Save.d.runs += 1; run = Run.fresh(v, dp, Save.d.altar, 0, k, mode == "night"); Save.stat_max("best_act", 1); _enter()
+## the fork: each act is a choice between two places, and the place decides the road, the rule, the horrors and the boss
+func _fork(act: int, title: String, f: Callable, ret := Callable()) -> void:
+	var v := _open("fork", 0.84)
+	if ret.is_valid(): _head(v, title, ret)
+	else: v.add_child(UI.label(title, 72, UI.PINK, "h"))
+	_gap(v)
+	for k in Data.AREAS: if Data.AREAS[k].act == act: _btn(v, "", UI.LIME, Vector2(0, 640), f.bind(k)).draw_x = _draw_area.bind(k)
+	_gap(v)
+func _draw_area(c: Control, r: Rect2, k: String) -> void:
+	var a: Dictionary = Data.AREAS[k]; var cs: Array = a.c.map(func(x): return Color(x)); var q := r.grow(-14); var t := Time.get_ticks_msec() * 0.001; var ph := 300.0
+	c.draw_rect(Rect2(q.position, Vector2(q.size.x, ph)), cs[0].lightened(0.06)); var n := 26
+	for i in n: # melting columns in the place's own colours
+		var w := q.size.x / n; var hh := ph * (0.35 + 0.3 * sin(i * 1.9 + t * 0.6) * sin(i * 0.7) + 0.25 * absf(sin(i * 2.7))); c.draw_rect(Rect2(q.position.x + i * w, q.position.y, w + 1, hh), cs[1] if i % 3 else cs[2].darkened(0.25))
+	var pts := PackedVector2Array(); for i in 40: pts.append(q.position + Vector2(q.size.x * i / 39.0, ph * 0.72 + sin(i * 0.33 + t * 0.4) * ph * 0.16))
+	c.draw_polyline(pts, UI.INK, 58, true); c.draw_polyline(pts, cs[3].darkened(0.2), 42, true); var mp: Array = a.pool; var beaten: bool = a.boss in Save.d.bosses
+	for i in 3: c.draw_texture_rect(UI.tex(mp[(i * 2 + 1) % mp.size()] if mp.size() > 2 else mp[i % 2]), Rect2(q.position + Vector2(30 + i * 170, 118 + 14 * sin(t * 3 + i)), Vector2(170, 170)), false)
+	c.draw_texture_rect(UI.tex(a.boss), Rect2(q.position + Vector2(q.size.x - 330, 0), Vector2(310, 310)), false, Color.WHITE if beaten else Color(0.03, 0.0, 0.06)); if not beaten: UI.text(c, "?", q.position + Vector2(q.size.x - 175, 160), 110, cs[3], "h", HORIZONTAL_ALIGNMENT_CENTER, 200, 14)
+	UI.text(c, a.n, q.position + Vector2(24, ph + 56), 66, cs[3].lightened(0.2), "h", HORIZONTAL_ALIGNMENT_LEFT, 960, 10); UI.text(c, a.sub, q.position + Vector2(24, ph + 112), 33, UI.DIM.lightened(0.3), "b", HORIZONTAL_ALIGNMENT_LEFT, 960)
+	UI.para(c, a.rule, Rect2(q.position + Vector2(24, ph + 146), Vector2(q.size.x - 48, 86)), 36, UI.PALE, HORIZONTAL_ALIGNMENT_LEFT); UI.text(c, "BOSS  " + (Data.FOES[a.boss].n if beaten else "you haven't met"), q.position + Vector2(24, ph + 262), 34, UI.RED, "h", HORIZONTAL_ALIGNMENT_LEFT, 900, 6)
 func _resume() -> void:
+	chain = []
 	run = Run.unpack(Save.d.run)
 	if run.pend != "": board.bind(run); battle.bind(run, board); battle.active = false; (_reward if run.pend == "card" else _relic).call()
 	else: _enter()
-func _enter() -> void: demo = null; _close(); board.bind(run); battle.bind(run, board); Snd.mood(0); _save_run(); if run.wave == 0: Snd.play("wave", 0.7)
+func _enter() -> void: demo = null; chain = []; _close(); board.bind(run); battle.bind(run, board); Snd.mood(0); _save_run(); if run.wave == 0: Snd.play("wave", 0.7)
 func _save_run() -> void: Save.d.run = JSON.parse_string(JSON.stringify(run.pack())); Save.write()
 
 # ---------- after a wave ----------
 func _cleared(k: String) -> void:
-	Save.stat_max("best_act", run.act + 1)
+	chain = []; if run.night < 0: Save.stat_max("best_act", run.act + 1)
+	else: Save.stat_max("best_night", run.night + 1)
 	if k == "win": _results(true)
 	else: _save_run(); (_reward if k == "card" else _relic).call()
 func _reward(offer := []) -> void:
-	demo = null; var n := 3 + int(run.mods.get("choice", 0)); if offer.is_empty(): offer = run.card_offer(n)
+	demo = null; mode = "night" if run.night >= 0 else "descent"; var n := 3 + int(run.mods.get("choice", 0)); if offer.is_empty(): offer = run.card_offer(n)
 	var v := _open("reward", 0.62); _gap(v); v.add_child(UI.label("SOMETHING OFFERS ITSELF", 62, UI.LIME, "h")); v.add_child(UI.label("Take one card into your deck" + (". The double dose sweetened it." if run.dose else ""), 34, UI.DIM.lightened(0.3))); var cw := (_w() - 24) / 3 if n == 3 else (_w() - 160) / 2; var h := _row(v, 12); var ch := cw * 1.62
 	for i in offer.size():
 		if n == 4 and i == 2: h = _row(v, 12)
 		var b := _btn(h, "", UI.LIME, Vector2(cw, ch), _take.bind(offer[i])); b.card = offer[i]; b.cs = {big=true}; b.snd = "reward"; b.pivot_offset = Vector2(cw, ch) / 2; b.scale = Vector2.ZERO; var tw := b.create_tween(); tw.tween_interval(0.08 + i * 0.09); tw.tween_property(b, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var g := _row(v); var rr := _btn(g, "REROLL", UI.CYAN, Vector2(300, 150), _reroll, "cycle", "%d left" % run.rerolls); rr.on = run.rerolls > 0; rr.sz = 38; _btn(g, "DECK", UI.DIM, Vector2(280, 150), func(): _deck("", func(): _reward(offer)), "deck", "%d cards" % run.deck.size()).sz = 38; _btn(g, "REFUSE", UI.RED, Vector2(300, 150), _refuse, "", "+4 ichor instead").sz = 38; _gap(v)
+	var g := _row(v); var rr := _btn(g, "REROLL", UI.CYAN, Vector2(300, 150), _reroll, "cycle", "%d left" % run.rerolls); rr.on = run.rerolls > 0; rr.sz = 38; _btn(g, "DECK", UI.DIM, Vector2(280, 150), func(): _deck("", func(): _reward(offer)), "deck", "%d cards" % run.deck.size()).sz = 38; _btn(g, "REFUSE", UI.RED, Vector2(300, 150), _refuse, "", "+4 ichor instead").sz = 38
+	if run.night >= 0: _btn(v, "WAKE UP", UI.YEL, Vector2(0, 150), func(): _confirm("WAKE UP NOW?", "You survived %d nights. Leave with all %d teeth." % [run.night + 1, int(run.teeth)], "WAKE UP", func(): _results(true), func(): _reward(offer)), "tooth", "keep all %d teeth. dying keeps %d" % [int(run.teeth), int(run.teeth / 2)])
+	_gap(v)
 func _reroll() -> void: run.rerolls -= 1; _save_run(); _reward()
 func _take(c: Dictionary) -> void: run.deck.append(c); run.discard.append(c.duplicate()); _next()
-func _refuse() -> void: run.next(); run.sim.gain(4); _after_next()
-func _next() -> void: run.next(); _after_next()
+func _refuse() -> void: run.sim.gain(4); _next()
+## everything that can happen between two waves, in order, each at most once
+func _next() -> void:
+	if not ("visit" in chain) and run.visit_due(): chain.append("visit"); _visit(); return
+	if not ("curse" in chain) and run.night >= 0 and run.night % 3 == 2: chain.append("curse"); _curse(); return
+	if run.night < 0 and run.is_boss(): _fork(run.act + 1, "THE ROAD SPLITS", func(k: String): run.next(k); _after_next()); return
+	run.next(); _after_next()
+func _visit() -> void:
+	var i := run.visit(); run.visited.append(i); var d: Dictionary = Data.VISITS[i]; Snd.play("void", 0.6); var v := _open("visit", 0.86); _gap(v)
+	var pic := Control.new(); pic.custom_minimum_size.y = 560; pic.mouse_filter = Control.MOUSE_FILTER_IGNORE; v.add_child(pic)
+	pic.draw.connect(func():
+		var c := pic.size / 2; var t := Time.get_ticks_msec() * 0.001
+		for k in 9: pic.draw_arc(c, 90 + k * 26 + 8 * sin(t * 2 + k), t * (0.5 - k * 0.12) + k, t * (0.5 - k * 0.12) + k + TAU * 0.7, 40, Color([UI.PINK, UI.CYAN, UI.LIME][k % 3], 0.6 - k * 0.05), 7, true)
+		var z := 500 + 14 * sin(t * 1.7); pic.draw_texture_rect(UI.tex(d.m), Rect2(c - Vector2(z, z) / 2, Vector2(z, z)), false))
+	var tick := Timer.new(); tick.wait_time = 0.03; tick.autostart = true; tick.timeout.connect(pic.queue_redraw); pic.add_child(tick)
+	v.add_child(UI.label(d.n, 72, UI.PINK, "h")); v.add_child(UI.label(d.t, 40)); _gap(v, 16)
+	for o in [d.a, d.b]: _btn(v, o.t, UI.LIME if o == d.a else UI.CYAN, Vector2(0, 176), _visit_pick.bind(o, d), "", o.d)
+	_gap(v)
+func _visit_pick(o: Dictionary, d: Dictionary) -> void:
+	var got := run.apply(o); Snd.play("reward" if randf() < 0.5 else "seal"); var v := _open("visit2", 0.88); _gap(v); v.add_child(UI.label(d.n, 60, UI.PINK, "h")); v.add_child(UI.label(got, 44, UI.YEL, "B")); _gap(v, 20); _btn(v, "IT IS GONE", UI.LIME, Vector2(0, 160), _next, "eye", "", true); _gap(v)
+func _curse() -> void:
+	var v := _open("curse", 0.84); _gap(v); v.add_child(UI.label("CHOOSE A DELUSION", 72, UI.RED, "h")); v.add_child(UI.label("You have been awake too long. It stays until you wake up or die. The pot is at +%d%%." % run.pot, 36)); _gap(v, 10); Snd.play("wave", 0.7)
+	for k in run.curse_offer(): _btn(v, "", UI.RED, Vector2(0, 190), _curse_take.bind(k)).draw_x = _draw_curse.bind(k)
+	_btn(v, "WAKE UP INSTEAD", UI.YEL, Vector2(0, 140), func(): _results(true), "tooth", "leave with all %d teeth" % int(run.teeth)); _gap(v)
+func _draw_curse(c: Control, r: Rect2, k: String) -> void:
+	var d: Dictionary = Data.CURSES[k]; UI.text(c, d.n, r.position + Vector2(40, r.size.y * 0.34), 52, UI.PALE, "h", HORIZONTAL_ALIGNMENT_LEFT, 700, 8); UI.text(c, d.d, r.position + Vector2(40, r.size.y * 0.70), 34, UI.DIM.lightened(0.35), "b", HORIZONTAL_ALIGNMENT_LEFT, 700); UI.text(c, "+%d%%" % d.pot, Vector2(r.end.x - 130, r.get_center().y - 14), 62, UI.YEL, "h", HORIZONTAL_ALIGNMENT_CENTER, 240, 8); UI.text(c, "teeth", Vector2(r.end.x - 130, r.get_center().y + 36), 28, UI.YEL, "b", HORIZONTAL_ALIGNMENT_CENTER, 200)
+func _curse_take(k: String) -> void: run.add_curse(k); Snd.play("hurt", 0.7); Save.buzz(80); _next()
 func _after_next() -> void:
 	_close()
-	if run.wave == 0: board.bind(run)
+	if run.wave == 0 and run.night < 0: board.bind(run)
 	battle.bind(run, board); _save_run()
 func _relic() -> void:
 	demo = null; var v := _open("relic", 0.78); _gap(v); v.add_child(UI.label("IT LEFT SOMETHING BEHIND", 62, UI.YEL, "h")); v.add_child(UI.label("Choose a relic. It changes the rest of this descent.", 34, UI.DIM.lightened(0.3))); _gap(v, 10)
@@ -142,9 +202,12 @@ func _relic() -> void:
 	_gap(v)
 func _draw_relic(c: Control, r: Rect2, k: String) -> void:
 	Glyph.put(c, k, r.position + Vector2(104, r.size.y / 2), 56, UI.YEL, 8); UI.text(c, Data.RELICS[k].n, r.position + Vector2(200, r.size.y * 0.33), 48, UI.PALE, "h", HORIZONTAL_ALIGNMENT_LEFT, 800, 8); UI.text(c, Data.RELICS[k].d, r.position + Vector2(200, r.size.y * 0.70), 32, UI.DIM.lightened(0.35), "b", HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 210)
-func _relic_take(k: String) -> void: run.add_relic(k); Snd.play("reward"); run.pend = "relic"; _comedown()
+func _relic_take(k: String) -> void:
+	run.add_relic(k); Snd.play("reward"); run.pend = "relic"
+	if run.night >= 0: _reward(); return
+	_comedown()
 func _comedown() -> void:
-	var v := _open("comedown", 0.82); _gap(v); v.add_child(UI.label("THE COMEDOWN", 80, UI.CYAN, "h")); v.add_child(UI.label("One quiet minute before %s. Your idols will not follow you, but your deck will. Choose one." % Data.ACTS[run.act + 1].n.capitalize(), 36)); _gap(v, 16)
+	var v := _open("comedown", 0.82); _gap(v); v.add_child(UI.label("THE COMEDOWN", 80, UI.CYAN, "h")); v.add_child(UI.label("One quiet minute before it gets worse. Your idols will not follow you, but your deck will. Choose one.", 36)); _gap(v, 16)
 	_btn(v, "BREATHE", UI.LIME, Vector2(0, 170), func(): run.sanity = mini(run.max_sanity, run.sanity + 7); _next(), "lullaby", "recover 7 sanity (%d/%d now)" % [run.sanity, run.max_sanity])
 	_btn(v, "GRAFT", UI.CYAN, Vector2(0, 170), func(): _deck("graft", _comedown), "graft", "upgrade a card: idols arrive at level 2, rites hit 50% harder"); _btn(v, "BURN", UI.RED, Vector2(0, 170), func(): _deck("burn", _comedown), "burn", "remove a card from your deck forever"); _gap(v)
 func _deck(mode: String, ret: Callable) -> void:
@@ -169,23 +232,29 @@ func _pause() -> void:
 	if not battle.active or battle.ended > 0: return
 	get_tree().paused = true; var res := func() -> void: get_tree().paused = false; _close()
 	var v := _open("pause", 0.84); _gap(v); v.add_child(UI.label("HOLD YOUR BREATH", 78, UI.PINK, "h")); _gap(v, 16); _btn(v, "KEEP GOING", UI.LIME, Vector2(0, 170), res, "eye", "", true); _btn(v, "DECK AND RELICS", UI.CYAN, Vector2(0, 150), func(): _deck("pause", _pause), "deck"); _btn(v, "SETTINGS", UI.DIM, Vector2(0, 150), settings.bind(_pause), "gear")
-	_btn(v, "SAVE AND LEAVE", UI.DIM, Vector2(0, 150), home, "back", "resumes at the start of this wave" if run.sim.wave_on else "resumes from the last wave break"); _btn(v, "WAKE UP", UI.RED, Vector2(0, 150), func(): _confirm("WAKE UP?", "This descent ends here. You keep the teeth you earned.", "END IT", func(): get_tree().paused = false; _results(false), _pause), "x", "end this descent"); _gap(v); back = res
+	_btn(v, "SAVE AND LEAVE", UI.DIM, Vector2(0, 150), home, "back", "resumes at the start of this wave" if run.sim.wave_on else "resumes from the last wave break"); _btn(v, "WAKE UP", UI.RED, Vector2(0, 150), func(): _confirm("WAKE UP?", "This run ends here. " + ("Leaving mid-night costs half the pot." if run.night >= 0 else "You keep the teeth you earned."), "END IT", func(): get_tree().paused = false; _results(false), _pause), "x", "end this descent"); _gap(v); back = res
 func _results(win: bool) -> void:
 	get_tree().paused = false; battle.active = false; Snd.mood(0)
-	if not win: run.sanity = 0; var bonus := 2.0 + run.act * 2; run.teeth += bonus; for k in run.sim.st: run.stats[k] = maxi(run.stats[k], run.sim.st[k]) if k.begins_with("best") else run.stats[k] + run.sim.st[k]
-	else: run.teeth += 60 * (1 + 0.25 * run.depth); Snd.play("win")
+	if not win: run.sanity = 0; var bonus := 2.0 + run.act * 2; run.teeth += bonus; for k in run.sim.st: if run.stats.has(k): run.stats[k] = maxi(run.stats[k], run.sim.st[k]) if k.begins_with("best") else run.stats[k] + run.sim.st[k]
+	elif run.night < 0: run.teeth += 60 * (1 + 0.25 * run.depth); Snd.play("win")
+	else: Snd.play("win")
+	var night := run.night >= 0; if night and not win: run.teeth *= 0.5
+	run.slain.merge(run.sim.slain); for k in run.slain: if not (k in Save.d.bosses): Save.d.bosses.append(k)
+	Save.stat_max("bosses", Save.d.bosses.size())
 	var tt := int(round(run.teeth)); Save.d.teeth += tt; var s := run.stats
-	for k in ["kills", "seals", "awakens", "crux_kills", "doses"]: Save.stat_add(k, int(s[k]))
+	for k in ["kills", "seals", "awakens", "crux_kills", "doses", "powers", "twisted"]: Save.stat_add(k, int(s[k]))
 	for k in ["best_seal", "best_combo"]: Save.stat_max(k, int(s[k]))
-	var wn := run.act * 5 + run.wave + (1 if win else 0); var rec: bool = wn > Save.d.stats.best_wave; Save.stat_max("best_wave", wn); var nd := false
-	if win: Save.stat_add("wins", 1); Save.stat_max("best_depth_won", run.depth); nd = run.depth >= Save.d.depth_max; Save.d.depth_max = maxi(int(Save.d.depth_max), run.depth + 1)
+	var wn := run.act * 5 + run.wave + (1 if win else 0); var rec: bool = wn > Save.d.stats.best_wave and not night; var nd := false; var nc := run.night + (1 if win else 0)
+	if night: rec = nc >= Save.d.stats.best_night and nc > 0; Save.stat_max("best_night", nc)
+	else: Save.stat_max("best_wave", wn)
+	if win and not night: Save.stat_add("wins", 1); Save.stat_max("best_depth_won", run.depth); nd = run.depth >= Save.d.depth_max; Save.d.depth_max = maxi(int(Save.d.depth_max), run.depth + 1)
 	Save.d.run = null; Save.write()
-	var v := _open("results", 0.86); _gap(v); v.add_child(UI.label("YOU MADE IT OUT" if win else "YOU LOST YOUR MIND", 86, UI.LIME if win else UI.RED, "h")); v.add_child(UI.label("%s, wave %d%s" % [Data.ACTS[run.act].n, run.wave + 1, "   NEW RECORD" if rec else ""], 38, UI.YEL if rec else UI.DIM.lightened(0.3), "B")); if nd: v.add_child(UI.label("DEPTH %d UNLOCKED" % (run.depth + 1), 56, UI.PINK, "h"))
+	var v := _open("results", 0.86); _gap(v); v.add_child(UI.label(("YOU WOKE UP" if night else "YOU MADE IT OUT") if win else "YOU LOST YOUR MIND", 86, UI.LIME if win else UI.RED, "h")); v.add_child(UI.label(("%s, %d nights%s%s" % [Data.AREAS[run.area].n, nc, "" if win else ". half the pot is gone", "   BEST YET" if rec else ""] if night else "%s, wave %d%s" % [Data.AREAS[run.area].n, run.wave + 1, "   NEW RECORD" if rec else ""]), 38, UI.YEL if rec else UI.DIM.lightened(0.3), "B")); if nd: v.add_child(UI.label("DEPTH %d UNLOCKED" % (run.depth + 1), 56, UI.PINK, "h"))
 	var c := UI.label("+0 TEETH", 110, UI.YEL, "h"); v.add_child(c); var tw := c.create_tween(); tw.tween_interval(0.35); tw.tween_method(func(x: float): c.text = "+%d TEETH" % int(x); Snd.play("ichor", 0.8 + x / maxf(tt, 1), -10, 0.05), 0.0, float(tt), minf(1.6, 0.3 + tt * 0.01))
 	v.add_child(UI.label("%d horrors    %d seals    %d awakenings    best combo x%d" % [s.kills, s.seals, s.awakens, s.best_combo], 34)); _gap(v, 10)
 	var near: Array = Data.OMENS.keys().filter(func(k): return not (k in Save.d.omens)); near.sort_custom(func(a, b): return _prog(a) > _prog(b)); for k in near.slice(0, 2): _omen_row(v, k, func(): _results_omen(k))
 	var aff := Data.ALTAR.keys().filter(func(k): return Save.altar(k) < Data.ALTAR[k].max and Save.d.teeth >= Save.altar_cost(k)).size(); _gap(v)
-	_btn(v, "AGAIN", UI.LIME, Vector2(0, 180), func(): _start(Save.d.vessel, int(Save.d.depth)), "eye", "", true).pulse = true; var g := _row(v); var ab := _btn(g, "ALTAR", UI.RED, Vector2(_w() / 2 - 10, 150), altar, "altar", "%d upgrades within reach" % aff if aff else "spend your teeth"); ab.badge = aff; _btn(g, "HOME", UI.DIM, Vector2(_w() / 2 - 10, 150), home); back = home
+	mode = "night" if night else "descent"; _btn(v, "AGAIN", UI.LIME, Vector2(0, 180), func(): _start(Save.d.vessel, int(Save.d.depth)), "eye", "", true).pulse = true; var g := _row(v); var ab := _btn(g, "ALTAR", UI.RED, Vector2(_w() / 2 - 10, 150), altar, "altar", "%d upgrades within reach" % aff if aff else "spend your teeth"); ab.badge = aff; _btn(g, "HOME", UI.DIM, Vector2(_w() / 2 - 10, 150), home); back = home
 func _results_omen(k: String) -> void: if _prog(k) >= 1: Save.claim(k); Snd.play("reward"); omens()
 
 # ---------- meta ----------
@@ -209,9 +278,17 @@ func _buy_altar(k: String) -> void:
 func grimoire() -> void:
 	var v := _open("grimoire", 0.88); _head(v, "GRIMOIRE", home); var l := _scroll(v); l.add_child(UI.label("CARDS  Tap to read. Unlocked cards can appear in descents.", 32, UI.DIM.lightened(0.3))); var g := GridContainer.new(); g.columns = 4; g.add_theme_constant_override("h_separation", 8); g.add_theme_constant_override("v_separation", 8); l.add_child(g); var cw := (_w() - 24) / 4
 	for id in Data.CARDS: var o := Save.card_open(id); var b := _btn(g, "", UI.LIME, Vector2(cw, cw * 1.3), _peek.bind({id=id, up=false}, grimoire, "" if o else id)); b.card = {id=id, up=false}; b.cs = {dim=not o}; if not o: b.draw_x = _draw_lock.bind(id)
+	l.add_child(UI.label("TRUE SIGILS  %d/%d" % [Save.d.trues.size(), Data.TRUES.size()], 52, UI.YEL, "h")); l.add_child(UI.label("Rings with the right elements have a second power. Draw one and awaken it to learn its name.", 32, UI.DIM.lightened(0.3)))
+	for k in Data.TRUES: var tb := _plaque(l, 176); tb.col = UI.YEL if k in Save.d.trues else UI.DIM; tb.draw_x = _draw_true.bind(k)
 	l.add_child(UI.label("HORRORS", 52, UI.RED, "h"))
 	for id in Data.FOES: _plaque(l, 176).draw_x = _draw_foe.bind(id)
 func _draw_lock(c: Control, r: Rect2, id: String) -> void: var p := r.get_center(); c.draw_circle(p, 50, Color(UI.INK, 0.8), true, -1, true); Glyph.put(c, "tooth", p - Vector2(0, 14), 22, UI.YEL, 4); UI.text(c, str(Data.CARDS[id].lock), p + Vector2(0, 24), 30, UI.YEL, "B", HORIZONTAL_ALIGNMENT_CENTER, 100)
+func _draw_true(c: Control, r: Rect2, k: String) -> void:
+	var d: Dictionary = Data.TRUES[k]; var own: bool = k in Save.d.trues; var need: Array = d.need if d.need.size() else [6, 6, 6]; var m := r.position + Vector2(96, r.size.y / 2); var pts := PackedVector2Array(); var n := need.size(); var skp := 2 if n == 5 else 1
+	for i in n: pts.append(m + Vector2.from_angle(-PI / 2 + i * TAU / n) * 58)
+	for i in n: c.draw_line(pts[i], pts[(i + skp) % n], UI.YEL if own else Color("4a3a66"), 6, true)
+	for i in n: c.draw_circle(pts[i], 17, UI.INK, true, -1, true); c.draw_circle(pts[i], 13, Data.EL_COL[need[i]] if own else Color("4a3a66"), true, -1, true)
+	UI.text(c, d.n if own else "?????", r.position + Vector2(190, 50), 46, UI.PALE if own else UI.DIM, "h", HORIZONTAL_ALIGNMENT_LEFT, 800, 8); UI.text(c, d.d if own else d.hint, r.position + Vector2(190, 106), 32, UI.DIM.lightened(0.35), "b", HORIZONTAL_ALIGNMENT_LEFT, 800)
 func _draw_foe(c: Control, r: Rect2, id: String) -> void: c.draw_texture_rect(UI.tex(id), Rect2(r.position + Vector2(16, 6), Vector2(150, 150)), false); UI.text(c, Data.FOES[id].n, r.position + Vector2(190, 50), 46, UI.PALE, "h", HORIZONTAL_ALIGNMENT_LEFT, 800, 8); UI.text(c, Data.FOES[id].d, r.position + Vector2(190, 106), 32, UI.DIM.lightened(0.35), "b", HORIZONTAL_ALIGNMENT_LEFT, 800)
 func _unlock(id: String) -> void: if Save.spend(Data.CARDS[id].lock): Save.d.cards.append(id); Save.write(); Snd.play("win"); _peek({id=id, up=false}, grimoire)
 func mirror() -> void:

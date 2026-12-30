@@ -2,8 +2,8 @@ extends Node
 ## Persistent progress. One JSON file, written atomically.
 const PATH := "user://badsigil.json"
 var d := {}
-const FRESH := {teeth=0, altar={}, cards=[], vessels=["dropout"], vessel="dropout", inks=["raw"], ink="raw", visions=["bruise"], vision="bruise", depth=0, depth_max=0, omens=[], runs=0, tut=0, seen=0, warned=false,
-	stats={kills=0, seals=0, awakens=0, best_seal=0, best_combo=0, crux_kills=0, best_act=0, doses=0, wins=0, best_depth_won=0, best_wave=0},
+const FRESH := {teeth=0, altar={}, cards=[], vessels=["dropout"], vessel="dropout", inks=["raw"], ink="raw", visions=["bruise"], vision="bruise", depth=0, depth_max=0, omens=[], runs=0, trues=[], met=[], bosses=[], tut=0, seen=0, warned=false,
+	stats={kills=0, seals=0, awakens=0, best_seal=0, best_combo=0, crux_kills=0, best_act=0, doses=0, wins=0, best_depth_won=0, best_wave=0, powers=0, trues=0, twisted=0, best_night=0, bosses=0},
 	set={music=0.8, sfx=0.9, haptic=true, trip=1.0, hd=true}, run=null}
 func _ready() -> void: load_it()
 func load_it() -> void:

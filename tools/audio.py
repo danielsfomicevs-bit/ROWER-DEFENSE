@@ -68,6 +68,17 @@ def peak(_):
     lv = verb(np.concatenate([lead, lead]), 1.3, .3)[N:2*N]
     for c in (0, 1): o[:, c] += np.roll(lv*duck, c*620)+perc
     return np.tanh(o)*.62
+def box(_): # a music box that has been left running for years
+    o = np.zeros((N, 2)); mel = [76, 0, 77, 79, 76, 0, 71, 0, 72, 0, 74, 72, 71, 0, 67, 0, 76, 0, 77, 79, 83, 0, 81, 79, 77, 0, 76, 74, 76, 0, 0, 0]
+    for bar in range(BARS*2):
+        for s in range(4):
+            i = bar*4+s; m = mel[i % 32]
+            if not m: continue
+            if (i//32) % 4 == 3: m += (0, 0, -1, 0, 1)[i % 5]
+            tt = t_(1.5); f = mid(m)*(1+.006*np.sin(i*1.7)); x = (np.sin(2*np.pi*f*tt)+.45*np.sin(2*np.pi*f*3.01*tt)*np.exp(-tt*9)+.25*np.sin(2*np.pi*f*5.4*tt)*np.exp(-tt*16))*np.exp(-tt*4.2); x = verb(x, 1.8, .45, 3)
+            put(o[:, 0], x, i*B/2+.004*(i % 3), .2+.08*(i % 2)); put(o[:, 1], x, i*B/2+.011, .28-.08*(i % 2))
+            if s == 0: y = np.sin(2*np.pi*mid(m-24)*tt)*np.exp(-tt*3); put(o[:, 0], y, i*B/2, .1); put(o[:, 1], y, i*B/2, .1)
+    return np.tanh(o)*.75
 def sfx():
     S = {}; T = t_
     x, t = sweep(900, 300, .06); S['tap'] = x*np.exp(-t*60)
@@ -95,11 +106,17 @@ def sfx():
     S['reward'] = arp([64, 71, 76, 77, 83], .075, 5); S['win'] = arp([52, 59, 64, 65, 71, 76, 77, 83, 88], .13, 2.6)
     t = T(2.6); S['lose'] = verb(drive(sum(saw(mid(m)*2**(-t*.5), t) for m in (40, 46, 52, 53))*.3*np.exp(-t*1.3), 2), 2., .5)
     S['wave'] = verb(drive((saw(mid(40), T(1.2))+saw(mid(47), T(1.2)*1.004)+saw(mid(41), T(1.2)))*.4*np.minimum(1, T(1.2)*30)*np.exp(-T(1.2)*2.6), 2.4), 1.4, .5)
+    x, t = sweep(60, 420, 1.3, -3); S['power'] = verb(drive((x*.8+saw(mid(40), t)*.5+saw(mid(47), t)*.5+filt(nz(len(t), 21), 2500)*.7)*np.minimum(1, t*3.5)*np.exp(-np.maximum(0, t-.32)*4), 3), 1.6, .5)
+    S['truth'] = arp([52, 64, 71, 77, 76, 83, 88, 89, 95], .085, 2.2)
+    t = T(.4); S['static'] = filt(nz(len(t), 22), [900, 8000], 'band')*(np.sin(2*np.pi*43*t) > 0)*np.exp(-t*7)+.3*np.sign(np.sin(2*np.pi*1180*t))*np.exp(-t*26)
+    t = T(.7); S['splash'] = filt(nz(len(t), 23), [300, 2600], 'band')*np.minimum(1, t*30)*np.exp(-t*6)+.35*np.sin(2*np.pi*(300+500*t)*t)*np.exp(-t*13)
+    t = T(.7); S['spring'] = np.sin(2*np.pi*np.cumsum(260+190*np.sin(2*np.pi*(9+14*t)*t))/SR)*np.exp(-t*5)
+    S['coin'] = arp([88, 95, 100], .05, 9)
     S['deny'] = drive(saw(98, T(.16))*np.exp(-T(.16)*14), 2)
     for k, v in S.items(): v = norm(v, .85); v[-300:] *= np.linspace(1, 0, 300); sf.write(f"{OUT}/{k}.wav", v.astype(np.float32), SR, subtype='PCM_16')
 def job(n):
     if n == 'sfx': sfx()
     else: 
-        x = {'drone': drone, 'drums': drums, 'peak': peak}[n](0); sf.write(f"/tmp/{n}.wav", x, SR); os.system(f"ffmpeg -y -loglevel error -i /tmp/{n}.wav -c:a libvorbis -q:a 4 {OUT}/m_{n}.ogg && rm /tmp/{n}.wav"); return n, float(np.abs(x).max()), float(np.sqrt((x**2).mean()))
+        x = {'drone': drone, 'drums': drums, 'peak': peak, 'box': box}[n](0); sf.write(f"/tmp/{n}.wav", x, SR); os.system(f"ffmpeg -y -loglevel error -i /tmp/{n}.wav -c:a libvorbis -q:a 4 {OUT}/m_{n}.ogg && rm /tmp/{n}.wav"); return n, float(np.abs(x).max()), float(np.sqrt((x**2).mean()))
 if __name__ == "__main__":
-    with Pool(4) as p: print(p.map(job, ['drums', 'peak', 'drone', 'sfx'], 1))
+    with Pool(4) as p: print(p.map(job, sys.argv[1:] or ['drums', 'peak', 'drone', 'box', 'sfx'], 1))
